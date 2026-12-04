@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-All commands run from `django-bmx/` (the Django project root).
+All commands run from the repository root (it is the Django project root; `manage.py` lives there).
 
 ```bash
 # Development server
@@ -29,7 +29,7 @@ npm run dev      # watch mode during development
 npm run build    # production optimized build (Purged & Lightning CSS minified)
 ```
 
-The database is SQLite at `django-bmx/db.sqlite3`. Environment variables are loaded from `bmx/.env` (see `bmx/.env.example`).
+The database is SQLite at `db.sqlite3` in the repository root. Environment variables are loaded from `bmx/.env` (see `bmx/.env.example`).
 
 ## Architecture
 

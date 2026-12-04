@@ -70,6 +70,9 @@ from rider.rider import RiderQualifyToCNThread, should_recount_cn_qualification_
 User = get_user_model()
 
 
+# Testovací závody jsou „dnes + N dní“; bez pevného data přechodu na BIKODY
+# by po WEB_REGISTRATION_END_DATE přihláška odkazovala na bikody.com.
+@override_settings(WEB_REGISTRATION_END_DATE="2999-01-01")
 class EventEntryWorkflowTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(

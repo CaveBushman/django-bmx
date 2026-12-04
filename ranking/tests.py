@@ -276,6 +276,9 @@ class RankingRecountViewTests(TestCase):
 
 class RankingViewTemplateTests(TestCase):
     def setUp(self):
+        # Pohled rankingu cachuje kategorie i data; zbytek z dřívějšího testu
+        # ve stejném workeru by skryl kategorii vytvořenou zde.
+        cache.clear()
         self.club = Club.objects.create(team_name="Ranking View Club")
         self.rider = Rider.objects.create(
             uci_id=12345678910,

@@ -311,6 +311,8 @@ class SecurityFlowTests(TestCase):
         for response in responses:
             self.assertEqual(response.status_code, 302)
 
+    # Bez pevného data by test po CREDIT_TOPUP_LAST_DATE narazil na ukončené dobíjení.
+    @override_settings(CREDIT_TOPUP_LAST_DATE="2999-12-31")
     def test_invalid_credit_post_returns_form_feedback_without_500(self):
         self.client.force_login(self.user)
 

@@ -198,6 +198,8 @@ class CreditTopUpAPITests(TestCase):
         refresh = RefreshToken.for_user(self.user)
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {refresh.access_token}")
 
+    # Bez pevného data by test po CREDIT_TOPUP_LAST_DATE narazil na ukončené dobíjení.
+    @override_settings(CREDIT_TOPUP_LAST_DATE="2999-12-31")
     @patch("api.views.auth.stripe.checkout.Session.create")
     def test_credit_topup_creates_stripe_checkout_session(self, create_mock):
         create_mock.return_value = SimpleNamespace(
