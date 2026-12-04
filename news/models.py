@@ -607,8 +607,6 @@ class News (models.Model):
 
         creating = self.pk is None
         old_hash = self.audio_hash
-        # Stará hodnota published_audio zachycená v pre_save signálu
-        old_published_audio = getattr(self, "_old_published_audio", self.published_audio)
         # Ulož nový hash do instance před uložením do DB
         self.audio_hash = new_hash
 
@@ -616,6 +614,9 @@ class News (models.Model):
 
         # transaction.on_commit zajistí, že se thread spustí až ve chvíli,
         # kdy jsou data bezpečně v databázi (prevence Race Condition).
+        # Staré hodnoty plní pre_save signál capture_old_published_audio, který
+        # běží až uvnitř super().save() — číst je proto smí teprve tady.
+        old_published_audio = getattr(self, "_old_published_audio", self.published_audio)
         old_published = getattr(self, "_old_published", self.published)
         old_publish_in_app = getattr(self, "_old_publish_in_app", self.publish_in_app)
         old_publish_pending = getattr(self, "_old_publish_pending", False)

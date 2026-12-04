@@ -6,7 +6,7 @@ from unittest.mock import patch
 from accounts.models import Account
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils.translation import override
 from django_ckeditor_5.widgets import CKEditor5Widget
@@ -424,3 +424,50 @@ class ScheduledNewsPublishingTests(TestCase):
         article = self._article(published=False)
         self.assertFalse(article.publish_pending)
         self.assertFalse(article.is_scheduled)
+
+
+@patch("news.models.enqueue_article_translation")
+class PublishedAudioToggleTests(TestCase):
+    """Přechody published_audio se musí poznat i u článku čerstvě načteného z DB
+    (admin), ne jen u instance, která už jednou prošla save()."""
+
+    def _article(self, **kwargs):
+        with patch("news.models.enqueue_article_tts"), self.captureOnCommitCallbacks(execute=True):
+            article = News.objects.create(title="Audio clanek", content="Obsah", published=True, **kwargs)
+        return News.objects.get(pk=article.pk)
+
+    def test_disabling_audio_on_fresh_instance_deletes_audio(self, _tr):
+        article = self._article(published_audio=True)
+        article.published_audio = False
+        with patch("news.tasks.delete_audio_task.delay") as delete_audio, self.captureOnCommitCallbacks(execute=True):
+            article.save()
+        delete_audio.assert_called_once_with(article.pk)
+
+    def test_enabling_audio_on_fresh_instance_generates_audio(self, _tr):
+        article = self._article(published_audio=False)
+        News.objects.filter(pk=article.pk).update(audio_file="audio/news/stare.mp3")
+        article = News.objects.get(pk=article.pk)
+        article.published_audio = True
+        with patch("news.models.enqueue_article_tts") as tts, self.captureOnCommitCallbacks(execute=True):
+            article.save()
+        tts.assert_called_once_with(article.pk)
+
+
+class NewsSchemaCleanupMigrationTests(TransactionTestCase):
+    def test_drop_legacy_columns_removes_only_known_leftovers(self):
+        import importlib
+        from django.apps import apps as global_apps
+        from django.db import connection
+
+        migration = importlib.import_module("news.migrations.0050_news_schema_cleanup")
+        with connection.schema_editor() as editor:
+            editor.execute('ALTER TABLE "news_news" ADD COLUMN "audio_hash_en" varchar(64) NULL')
+            editor.execute('ALTER TABLE "news_news" ADD COLUMN "neznamy_sloupec" varchar(10) NULL')
+            migration.drop_legacy_columns(global_apps, editor)
+            migration.fill_null_text_columns(global_apps, editor)
+            with connection.cursor() as cursor:
+                columns = {c.name for c in connection.introspection.get_table_description(cursor, "news_news")}
+            editor.execute('ALTER TABLE "news_news" DROP COLUMN "neznamy_sloupec"')
+        self.assertNotIn("audio_hash_en", columns)
+        self.assertIn("neznamy_sloupec", columns)
+        self.assertIn("title_pl", columns)
