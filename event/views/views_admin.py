@@ -2080,16 +2080,18 @@ def export_event_results(request, event_id):
             rider=rider, is_20=res.is_20, is_24=cruiser, is_beginner=res.is_beginner
         )
 
-        # U Českého poháru se do API ČSC odesílá vypsaná (sloučená) kategorie
-        # podle classes_and_fees_like tohoto závodu (např. "Girls 16+" pro
-        # Girls 16 + Women 17-24 + Women 25 a starší), nikoliv věkový API kód
-        # ČSC (např. "WOMEN 17+").
+        # Do pole "category" jde vždy kód kategorie ČSC (např. "G 14",
+        # "WOMEN 17+"). Portál ČSC páruje výsledky jen podle těchto kódů;
+        # vypsaný název kategorie závodu (např. "Girls 13-15") nezná.
+        # U Českého poháru se vypsaná kategorie podle classes_and_fees_like
+        # použije jen jako skupina pro přepočet pořadí níže.
+        rank_group = category_code
         if event.type_for_ranking == EventType.CESKY_POHAR and event.classes_and_fees_like_id:
-            category_code = resolve_event_classes(
+            rank_group = resolve_event_classes(
                 event, rider, is_20=res.is_20, is_beginner=res.is_beginner
             ) or category_code
 
-        result_entries.append((res, rider, category_code))
+        result_entries.append((res, rider, category_code, rank_group))
 
     # U Českého poháru se kategorie často slučují (např. "Girls 11-12" nebo
     # "Boys 13-14" včetně dívek). Pořadí pro API ČSC se počítá v rámci vlastní
@@ -2098,8 +2100,8 @@ def export_event_results(request, event_id):
     category_rank = {}
     if event.type_for_ranking == EventType.CESKY_POHAR:
         groups = {}
-        for res, rider, category_code in result_entries:
-            groups.setdefault(category_code, []).append(res)
+        for res, _rider, _category_code, rank_group in result_entries:
+            groups.setdefault(rank_group, []).append(res)
         for group_results in groups.values():
             ordered = sorted(
                 group_results,
@@ -2108,7 +2110,7 @@ def export_event_results(request, event_id):
             for rank, ordered_res in enumerate(ordered, start=1):
                 category_rank[ordered_res.pk] = rank
 
-    for res, rider, category_code in result_entries:
+    for res, rider, category_code, _rank_group in result_entries:
         category_breakdown[category_code or _("Bez kódu")] += 1
         place = category_rank.get(res.pk, res.place)
 
