@@ -500,7 +500,7 @@ class News (models.Model):
     # Článek je zveřejněný s budoucím publish_at a ještě neproběhly kroky, které
     # patří k okamžiku zveřejnění (push notifikace, vyčištění cache) — dělá je
     # periodická úloha publish_due_news().
-    publish_pending = models.BooleanField(default=False, editable=False, db_index=True)
+    publish_pending = models.BooleanField(default=False, editable=False)
 
     def __str__(self):
         return self.title

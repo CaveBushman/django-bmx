@@ -3,6 +3,20 @@
 from django.db import migrations, models
 
 
+def add_publish_pending_column(apps, schema_editor):
+    false = "false" if schema_editor.connection.vendor == "postgresql" else "0"
+    table = schema_editor.quote_name(apps.get_model("news", "News")._meta.db_table)
+    schema_editor.execute(
+        f"ALTER TABLE {table} ADD COLUMN {schema_editor.quote_name('publish_pending')} "
+        f"boolean NOT NULL DEFAULT {false}"
+    )
+
+
+def drop_publish_pending_column(apps, schema_editor):
+    table = schema_editor.quote_name(apps.get_model("news", "News")._meta.db_table)
+    schema_editor.execute(f"ALTER TABLE {table} DROP COLUMN {schema_editor.quote_name('publish_pending')}")
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -15,9 +29,21 @@ class Migration(migrations.Migration):
             name='publish_at',
             field=models.DateTimeField(blank=True, db_index=True, help_text='Datum a čas, od kterého se zveřejněný článek ukáže na webu i v aplikaci. Prázdné = hned po zaškrtnutí „Článek zveřejněn“. Datum článku se nastaví podle něj.', null=True, verbose_name='Zveřejnit od'),
         ),
-        migrations.AddField(
-            model_name='news',
-            name='publish_pending',
-            field=models.BooleanField(db_index=True, default=False, editable=False),
+        # Ne AddField: NOT NULL pole s defaultem by na SQLite přestavělo celou
+        # tabulku a produkční news_news má historicky NULL v sloupcích, které
+        # model vede jako NOT NULL (title_pl, perex_pl, content_pl — viz 0047),
+        # takže by kopie dat spadla na IntegrityError. Prosté ADD COLUMN tabulku
+        # nepřestavuje a data nechá být.
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.AddField(
+                    model_name='news',
+                    name='publish_pending',
+                    field=models.BooleanField(default=False, editable=False),
+                ),
+            ],
+            database_operations=[
+                migrations.RunPython(add_publish_pending_column, drop_publish_pending_column),
+            ],
         ),
     ]
