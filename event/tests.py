@@ -3056,6 +3056,40 @@ class ExportEventResultsToCcfTests(TestCase):
         self.assertEqual(by_uci[str(rider_g13.uci_id)]["rank"], 2)
         self.assertEqual(by_uci[str(rider_g15.uci_id)]["rank"], 3)
 
+    def test_mcr_druzstev_ranks_within_csc_category_code(self):
+        """Na MČR družstev se pořadí přepočítá v rámci kódu kategorie ČSC,
+        i když existuje classes_and_fees_like — G11 jezdkyně 13. ve sloučené
+        třídě je jediná G 11, takže 1.; G12 (1. a 6.) -> 1. a 2."""
+        self.event.type_for_ranking = EventType.MCR_DRUZSTEV
+        self.event.classes_and_fees_like = EntryClasses.objects.create(
+            event_name="2026 MČR družstev",
+            girls_11="Girls 11-12",
+            girls_12="Girls 11-12",
+        )
+        self.event.save(update_fields=["type_for_ranking", "classes_and_fees_like"])
+
+        response, _token_mock, post_mock = self._export()
+
+        self.assertEqual(response.status_code, 200)
+        by_uci = {item["uciid"]: item for item in post_mock.call_args.kwargs["json"]}
+        self.assertEqual(by_uci[str(self.rider_g11.uci_id)]["category"], "G 11")
+        self.assertEqual(by_uci[str(self.rider_g11.uci_id)]["rank"], 1)
+        self.assertEqual(by_uci[str(self.rider_g11.uci_id)]["sortOrder"], 1)
+        self.assertEqual(by_uci[str(self.rider_g12_first.uci_id)]["rank"], 1)
+        self.assertEqual(by_uci[str(self.rider_g12_second.uci_id)]["rank"], 2)
+
+    def test_volny_zavod_keeps_raw_place(self):
+        """Mimo Český pohár a MČR družstev se place posílá beze změny."""
+        self.event.type_for_ranking = EventType.VOLNY_ZAVOD
+        self.event.save(update_fields=["type_for_ranking"])
+
+        response, _token_mock, post_mock = self._export()
+
+        self.assertEqual(response.status_code, 200)
+        by_uci = {item["uciid"]: item for item in post_mock.call_args.kwargs["json"]}
+        self.assertEqual(by_uci[str(self.rider_g11.uci_id)]["rank"], 13)
+        self.assertEqual(by_uci[str(self.rider_g12_second.uci_id)]["rank"], 6)
+
 
 class FinanceAdminAuditTests(TestCase):
     def setUp(self):

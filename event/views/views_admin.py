@@ -2097,15 +2097,22 @@ def export_event_results(request, event_id):
     # "Boys 13-14" včetně dívek). Pořadí pro API ČSC se počítá v rámci vlastní
     # (vypsané) kategorie jezdce, proto se zde přepočítá pořadí podle
     # dosaženého place ve sloučené kategorii, ve které jezdec reálně závodil.
+    #
+    # Na MČR družstev se třídy slučují ještě víc (dívky jedou s chlapci), takže
+    # surové place je umístění v celé rozjížděné třídě (např. G 11 → 30., 32.,
+    # 43.). Tam se pořadí přepočítá v rámci samotného kódu kategorie ČSC
+    # (rank_group = category_code), aby každá kategorie ČSC měla pořadí 1..n.
+    # Při shodném place (např. vítězové různých cruiserových tříd, které ČSC
+    # slévá do "CRUISER") rozhoduje pořadí výsledku v DB, ať je výstup stabilní.
     category_rank = {}
-    if event.type_for_ranking == EventType.CESKY_POHAR:
+    if event.type_for_ranking in (EventType.CESKY_POHAR, EventType.MCR_DRUZSTEV):
         groups = {}
         for res, _rider, _category_code, rank_group in result_entries:
             groups.setdefault(rank_group, []).append(res)
         for group_results in groups.values():
             ordered = sorted(
                 group_results,
-                key=lambda r: r.place if r.place > 0 else float("inf"),
+                key=lambda r: (r.place if r.place > 0 else float("inf"), r.pk),
             )
             for rank, ordered_res in enumerate(ordered, start=1):
                 category_rank[ordered_res.pk] = rank
