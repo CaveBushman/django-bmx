@@ -157,6 +157,17 @@ staví `event/services/event_control.py` (stejná data jako REM export přihlá�
 `event_code` je vyloučený z `EventSerializer` — nepatří do veřejného výpisu závodů.
 Detaily: `docs/BMX_EVENT_CONTROL.md`.
 
+### MCP server
+
+`api/mcp_server.py` exposes a read-only Model Context Protocol server at `/mcp` (alias
+`/api/v1/mcp/`): stateless Streamable HTTP, plain Django view returning JSON-RPC as
+`application/json` (no SSE, no new dependency, runs under WSGI). Tools: `list_events`,
+`get_event`, `get_event_results`, `search_riders`, `get_rider`, `get_ranking` (the last reuses
+`build_ranking()` from `api/views/ranking.py`). Only public data — never rider birth date,
+contacts, transponders or `Event.event_code`. Throttle scope `mcp` (env `MCP_RATE`), Origin
+check against `YOUR_DOMAIN` + `MCP_ALLOWED_ORIGINS`. Tests in `api/tests_mcp.py`; details in
+`docs/MCP.md`.
+
 ### Custom user model
 
 `accounts.Account` extends `AbstractBaseUser`. Roles are boolean flags: `is_rider`, `is_commissar`, `is_trainer`, `is_club_manager`. `AUTH_USER_MODEL = "accounts.Account"`.

@@ -12,6 +12,7 @@ from accounts import views as account_views
 from bmx import views as bmx_views
 from api import views as api_views
 from api.views import FcmTokenAPIView
+from api.mcp_server import mcp_view
 
 app_name = "bmx"
 handler400 = "bmx.views.error_400_view"
@@ -48,6 +49,8 @@ urlpatterns = [
     # Alias pro mobilní aplikaci — Flutter app volá /user/notification-tokens/
     path('user/notification-tokens/', FcmTokenAPIView.as_view(), name='fcm-token-mobile'),
     path('healthz', bmx_views.healthz_view, name='healthz'),
+    # MCP server pro AI asistenty (bez lomítka — klienti POSTují přesně tuhle URL).
+    path('mcp', mcp_view, name='mcp'),
     path('readyz', bmx_views.readyz_view, name='readyz'),
     path('csp-report/', bmx_views.csp_report_view, name='csp-report'),
     path('detailxmlk.xml', bmx_views.legacy_sitemap_redirect_view, name='legacy-sitemap'),

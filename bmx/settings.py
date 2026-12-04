@@ -455,6 +455,8 @@ REST_FRAMEWORK = {
         "event_control": "120/minute",
         # Ověření licence vrací osobní údaje z ČSC — brání hromadnému stahování.
         "licence_lookup": "20/hour",
+        # MCP server (api/mcp_server.py) — veřejná data pro AI asistenty.
+        "mcp": config("MCP_RATE", default="120/minute"),
     },
 
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
@@ -570,6 +572,9 @@ else:
         default="https://czechbmx.cz" if STRIPE_LIVE_MODE else "http://localhost:8000",
     )
 
+# MCP server: kromě vlastní domény povolené hodnoty hlavičky Origin (prohlížečové
+# klienty). Klienti mimo prohlížeč Origin neposílají a projdou vždy.
+MCP_ALLOWED_ORIGINS = config("MCP_ALLOWED_ORIGINS", default="", cast=lambda v: [o.strip() for o in v.split(",") if o.strip()])
 DEFAULT_CSRF_TRUSTED_ORIGINS = [YOUR_DOMAIN] if YOUR_DOMAIN.startswith(("http://", "https://")) else []
 CSRF_TRUSTED_ORIGINS = config_list(
     "CSRF_TRUSTED_ORIGINS",

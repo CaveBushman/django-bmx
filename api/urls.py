@@ -10,6 +10,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 from rest_framework.permissions import IsAdminUser
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from api import views
+from api.mcp_server import mcp_view
 
 app_name = "api"  # primární namespace pro reverse("api:...")
 
@@ -115,6 +116,9 @@ urlpatterns = [
 
     # Fulltextové hledání
     path("search/", views.GlobalSearchAPIView.as_view(), name="search"),
+
+    # MCP server (Model Context Protocol) — viz docs/MCP.md
+    path("mcp/", mcp_view, name="mcp"),
 
     # OpenAPI schema + Swagger UI — pouze pro adminy
     path("schema/", SpectacularAPIView.as_view(permission_classes=[IsAdminUser]), name="schema"),

@@ -86,6 +86,13 @@ class ApiRootAPIView(_DescriptiveView):
                             "Rider Registration — pro Event Control se nepoužívá."
                         ),
                     },
+                    "mcp": {
+                        "root": request.build_absolute_uri("/mcp"),
+                        "note": (
+                            "MCP server (Model Context Protocol, Streamable HTTP) pro AI "
+                            "asistenty: kalendář, výsledky, jezdci a ranking, jen pro čtení."
+                        ),
+                    },
                 },
             }
         )
