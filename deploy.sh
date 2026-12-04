@@ -107,18 +107,70 @@ trap 'printf "\n\033[1;31m!! DEPLOY PŘERUŠEN v kroku: %s\033[0m\n" "$STEP" >&2
 
 if [ "$(id -u)" = "0" ]; then SUDO=""; else SUDO="sudo"; fi
 
+# Lze použít sudo bez hesla? Deploy běží neinteraktivně (i přes ssh), takže
+# sudo vyžadující heslo je totéž, jako by nebylo.
+if [ -z "$SUDO" ] || sudo -n true 2>/dev/null; then HAVE_SUDO=1; else HAVE_SUDO=0; fi
+
+# Existence unitu se ověřuje bez sudo — `systemctl cat` ho nepotřebuje. Dřív
+# se volalo `sudo systemctl cat`, které bez hesla selhalo, a skript pak
+# hlásil, že gunicorn.service neexistuje, a web nerestartoval.
+unit_exists() { systemctl cat "$1" >/dev/null 2>&1; }
+
+# Bez sudo: gunicorn běží pod naším uživatelem, takže mu jde poslat HUP —
+# graceful reload (nové workery s novým kódem, staré dobíhají), bez výpadku.
+# Čeká, až budou všichni workeři noví, ať health check a ověření statiky
+# netrefí starý proces s nakešovaným manifestem.
+reload_gunicorn_by_signal() {
+  local pid old_children new_children i
+  pid="$(systemctl show -p MainPID --value gunicorn.service 2>/dev/null || true)"
+  if [ -z "$pid" ] || [ "$pid" = "0" ]; then
+    warn "gunicorn.service neběží (MainPID chybí) — bez sudo ho nespustím"
+    warn "→ $SUDO systemctl restart gunicorn.service"
+    return 0
+  fi
+  if [ "$( (ps -o user= -p "$pid" 2>/dev/null || true) | tr -d ' ')" != "$(id -un)" ]; then
+    warn "gunicorn (PID $pid) neběží pod $(id -un) a sudo bez hesla není — web nikdo nerestartoval!"
+    warn "→ $SUDO systemctl restart gunicorn.service"
+    return 0
+  fi
+  if [ "$DRY_RUN" = "1" ]; then
+    printf '    [dry-run] kill -HUP %s\n' "$pid"
+    return 0
+  fi
+  old_children="$( (pgrep -P "$pid" || true) | sort)"
+  kill -HUP "$pid"
+  for i in $(seq 1 30); do
+    new_children="$( (pgrep -P "$pid" || true) | sort)"
+    if [ -n "$new_children" ] && [ -z "$(comm -12 <(echo "$old_children") <(echo "$new_children"))" ]; then
+      info "restartováno: gunicorn.service (HUP, bez sudo; workery vyměněny)"
+      return 0
+    fi
+    sleep 1
+  done
+  warn "gunicorn po HUP do 30 s nevyměnil všechny workery — zkontroluj: journalctl -u gunicorn.service -n 50"
+}
+
 # Restartuje unit, jen pokud na tomhle stroji existuje (celery-beat běží
 # jen při USE_CELERY_BEAT=True, jinak periodiku řídí django-crontab).
 restart_unit() {
   local unit="$1"
   local required="${2:-0}"
-  if $SUDO systemctl cat "$unit" >/dev/null 2>&1; then
+  if ! unit_exists "$unit"; then
+    if [ "$required" = "1" ]; then
+      warn "$unit na tomhle stroji neexistuje — web nikdo nerestartoval!"
+    else
+      info "přeskočeno (unit neexistuje): $unit"
+    fi
+    return 0
+  fi
+  if [ "$HAVE_SUDO" = "1" ]; then
     run $SUDO systemctl restart "$unit"
     info "restartováno: $unit"
-  elif [ "$required" = "1" ]; then
-    warn "$unit na tomhle stroji neexistuje — web nikdo nerestartoval!"
+  elif [ "$unit" = "gunicorn.service" ]; then
+    reload_gunicorn_by_signal
   else
-    info "přeskočeno (unit neexistuje): $unit"
+    warn "$unit nerestartován — chybí sudo bez hesla"
+    warn "→ $SUDO systemctl restart $unit"
   fi
 }
 
@@ -137,6 +189,14 @@ restart_nginx() {
   fi
   if ! have nginx; then
     info "přeskočeno (nginx na tomhle stroji není)"
+    return 0
+  fi
+  # Bez roota `nginx -t` vždy selže na čtení certifikátů (Permission denied),
+  # což dřív vypadalo jako chyba v konfiguraci. Bez sudo proto nginx vůbec
+  # netestujeme ani nerestartujeme.
+  if [ "$HAVE_SUDO" != "1" ]; then
+    warn "nginx nerestartován — chybí sudo bez hesla (běží dál se stávajícím procesem)"
+    warn "→ $SUDO nginx -t && $SUDO systemctl restart nginx"
     return 0
   fi
   if ! $SUDO nginx -t; then
