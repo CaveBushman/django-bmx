@@ -307,3 +307,120 @@ class UnpublishedNewsVisibilityTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.draft.refresh_from_db()
         self.assertEqual(self.draft.view_count, 0)
+
+
+@patch("news.models.enqueue_article_translation")
+@patch("news.models.enqueue_article_tts")
+class ScheduledNewsPublishingTests(TestCase):
+    """Článek s ``publish_at`` v budoucnu je až do té doby skrytý; push jde v čase zveřejnění."""
+
+    def setUp(self):
+        from django.utils import timezone
+        self.now = timezone.now()
+        cache.clear()
+
+    def _article(self, **kwargs):
+        from datetime import timedelta
+        defaults = dict(
+            title="Naplanovany clanek", content="Obsah", published=True,
+            publish_in_app=True, on_homepage=True,
+            publish_at=self.now + timedelta(hours=2),
+        )
+        defaults.update(kwargs)
+        with self.captureOnCommitCallbacks(execute=True):
+            return News.objects.create(**defaults)
+
+    def _staff(self):
+        staff = Account.objects.create_user(
+            first_name="Red", last_name="Aktor", username="redaktor2",
+            email="redaktor2@example.com", password="test12345",
+        )
+        staff.is_staff = True
+        staff.is_active = True
+        staff.save()
+        return staff
+
+    def test_future_article_is_hidden_everywhere_until_publish_at(self, _tts, _tr):
+        from datetime import timedelta
+        with patch("news.tasks.send_push_task.delay") as push:
+            article = self._article()
+        push.assert_not_called()
+        self.assertTrue(article.is_scheduled)
+        self.assertTrue(article.publish_pending)
+
+        self.assertNotIn(article, News.objects.visible())
+        self.assertIn(article, News.objects.visible(now=self.now + timedelta(hours=3)))
+        self.assertEqual(News.sum_of_news(), 0)
+
+        detail = reverse("news:news-detail", kwargs={"slug": article.slug})
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        self.assertNotContains(self.client.get(reverse("news:news-list")), "Naplanovany clanek")
+        self.assertNotContains(self.client.get(reverse("news:homepage")), "Naplanovany clanek")
+        self.assertNotIn("Naplanovany clanek", self.client.get("/api/v1/news/").content.decode())
+        self.assertNotIn(article.slug, self.client.get("/sitemap.xml").content.decode())
+
+    def test_publish_date_follows_publish_at(self, _tts, _tr):
+        from django.utils import timezone
+        article = self._article()
+        self.assertEqual(article.publish_date, timezone.localdate(article.publish_at))
+
+    def test_past_publish_at_is_visible_immediately(self, _tts, _tr):
+        from datetime import timedelta
+        with patch("news.tasks.send_push_task.delay") as push:
+            article = self._article(publish_at=self.now - timedelta(minutes=1))
+        push.assert_called_once_with(article.pk)
+        self.assertFalse(article.publish_pending)
+        self.assertEqual(self.client.get(reverse("news:news-detail", kwargs={"slug": article.slug})).status_code, 200)
+
+    def test_staff_preview_shows_schedule_banner(self, _tts, _tr):
+        article = self._article()
+        self.client.force_login(self._staff())
+        response = self.client.get(reverse("news:news-detail", kwargs={"slug": article.slug}))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "článek se zveřejní")
+        article.refresh_from_db()
+        self.assertEqual(article.view_count, 0)
+
+    def test_publish_due_news_sends_push_once_and_clears_cache(self, _tts, _tr):
+        from datetime import timedelta
+        from news.cache import homepage_data_cache_key
+        from news.models import publish_due_news
+
+        article = self._article()
+        not_due = self._article(title="Pozdejsi", slug="pozdejsi", publish_at=self.now + timedelta(days=2))
+        cache.set(homepage_data_cache_key(), {"stale": True})
+        cache.set("news_list_count", 0)
+
+        with patch("news.tasks.send_push_task.delay") as push:
+            self.assertEqual(publish_due_news(now=self.now + timedelta(hours=3)), 1)
+            self.assertEqual(publish_due_news(now=self.now + timedelta(hours=3)), 0)
+        push.assert_called_once_with(article.pk)
+
+        article.refresh_from_db()
+        not_due.refresh_from_db()
+        self.assertFalse(article.publish_pending)
+        self.assertTrue(not_due.publish_pending)
+        self.assertIsNone(cache.get(homepage_data_cache_key()))
+        self.assertIsNone(cache.get("news_list_count"))
+
+    def test_publish_due_news_without_app_skips_push(self, _tts, _tr):
+        from datetime import timedelta
+        from news.models import publish_due_news
+        self._article(publish_in_app=False)
+        with patch("news.tasks.send_push_task.delay") as push:
+            self.assertEqual(publish_due_news(now=self.now + timedelta(hours=3)), 1)
+        push.assert_not_called()
+
+    def test_moving_schedule_to_past_publishes_and_pushes_on_save(self, _tts, _tr):
+        from datetime import timedelta
+        article = self._article()
+        article.publish_at = self.now - timedelta(minutes=5)
+        with patch("news.tasks.send_push_task.delay") as push, self.captureOnCommitCallbacks(execute=True):
+            article.save()
+        push.assert_called_once_with(article.pk)
+        self.assertFalse(article.publish_pending)
+
+    def test_unpublished_article_with_publish_at_is_not_pending(self, _tts, _tr):
+        article = self._article(published=False)
+        self.assertFalse(article.publish_pending)
+        self.assertFalse(article.is_scheduled)

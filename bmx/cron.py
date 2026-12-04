@@ -41,6 +41,13 @@ def renew_mobile_app_subscriptions_scheduled():
     return renew_due_mobile_app_subscriptions()
 
 
+def publish_due_news_scheduled():
+    """Dokončí naplánovaná zveřejnění článků (push notifikace, cache homepage)."""
+    from news.models import publish_due_news
+
+    return publish_due_news()
+
+
 def resolve_eshop_payments_scheduled():
     """Pojistka za Stripe webhook: dořeší propadlé platby e-shopových objednávek."""
     from eshop.payments import resolve_stale_orders

@@ -3,7 +3,8 @@ import json
 from django.db import models, transaction
 from django.dispatch import receiver
 from django.db.models.signals import post_delete, post_save, pre_save
-from django.db.models import F
+from django.db.models import F, Q
+from django.utils import timezone
 from django.apps import apps
 from ckeditor.fields import RichTextField
 from accounts.models import Account
@@ -414,8 +415,17 @@ def _generate_audio(article_id: int, lang: str = "cs"):
 
 
 
+class NewsQuerySet(models.QuerySet):
+    def visible(self, now=None):
+        """Články, které má veřejnost vidět: zveřejněné a s nastalým časem zveřejnění."""
+        now = now or timezone.now()
+        return self.filter(published=True).filter(Q(publish_at__isnull=True) | Q(publish_at__lte=now))
+
+
 class News (models.Model):
     """ Class for news on this website """
+
+    objects = NewsQuerySet.as_manager()
 
     title = models.CharField(max_length=255, default="")
     slug = models.SlugField(max_length=255, unique=True, blank=True, null=True, help_text=_("Automaticky generováno z titulku pro hezké URL"))
@@ -477,9 +487,32 @@ class News (models.Model):
     created = models.ForeignKey(Account, on_delete = models.SET_NULL, null=True, blank = True)
 
     publish_date = models.DateField(default=datetime.date.today)
+    publish_at = models.DateTimeField(
+        _("Zveřejnit od"),
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text=_(
+            "Datum a čas, od kterého se zveřejněný článek ukáže na webu i v aplikaci. "
+            "Prázdné = hned po zaškrtnutí „Článek zveřejněn“. Datum článku se nastaví podle něj."
+        ),
+    )
+    # Článek je zveřejněný s budoucím publish_at a ještě neproběhly kroky, které
+    # patří k okamžiku zveřejnění (push notifikace, vyčištění cache) — dělá je
+    # periodická úloha publish_due_news().
+    publish_pending = models.BooleanField(default=False, editable=False, db_index=True)
 
     def __str__(self):
         return self.title
+
+    @property
+    def is_scheduled(self):
+        """Zveřejněný článek, jehož čas zveřejnění ještě nenastal."""
+        return bool(self.published and self.publish_at and self.publish_at > timezone.now())
+
+    @property
+    def is_visible(self):
+        return bool(self.published and not self.is_scheduled)
 
     @property
     def photo_01_url(self):
@@ -539,7 +572,7 @@ class News (models.Model):
     @staticmethod
     def sum_of_news():
         """ fukce vrací hodnotu všech zveřejněných článků """
-        return News.objects.filter(published=True).count()
+        return News.objects.visible().count()
 
     @property
     def audio_duration_estimate(self):
@@ -551,6 +584,12 @@ class News (models.Model):
     def save(self, *args, **kwargs):
         self.perex = sanitize_rich_html(self.perex)
         self.content = sanitize_rich_html(self.content)
+
+        # Naplánované zveřejnění: datum článku (řazení, zobrazení) = den zveřejnění.
+        if self.publish_at:
+            self.publish_date = timezone.localdate(self.publish_at)
+        scheduled = self.is_scheduled
+        self.publish_pending = scheduled
 
         if not self.slug and self.title:
             base_slug = slugify(self.title)
@@ -579,6 +618,7 @@ class News (models.Model):
         # kdy jsou data bezpečně v databázi (prevence Race Condition).
         old_published = getattr(self, "_old_published", self.published)
         old_publish_in_app = getattr(self, "_old_publish_in_app", self.publish_in_app)
+        old_publish_pending = getattr(self, "_old_publish_pending", False)
 
         def _enqueue():
             from news.tasks import delete_audio_task, send_push_task
@@ -621,11 +661,13 @@ class News (models.Model):
                     )
                     enqueue_article_tts(self.pk)
 
-            # Push notifikace — odešli při prvním publikování do app
-            if self.published and self.publish_in_app:
+            # Push notifikace — odešli při prvním publikování do app. Naplánovaný
+            # článek ji dostane až v čase zveřejnění (publish_due_news); pokud
+            # redakce plán zruší nebo posune do minulosti, odejde hned teď.
+            if self.published and self.publish_in_app and not scheduled:
                 just_published = not old_published and self.published
                 just_enabled_in_app = not old_publish_in_app and self.publish_in_app
-                if creating or just_published or just_enabled_in_app:
+                if creating or just_published or just_enabled_in_app or old_publish_pending:
                     send_push_task.delay(self.pk)
 
         transaction.on_commit(_enqueue)
@@ -661,21 +703,24 @@ def capture_old_published_audio(sender, instance, **kwargs):
     if instance.pk:
         row = (
             News.objects.filter(pk=instance.pk)
-            .values("published_audio", "published", "publish_in_app")
+            .values("published_audio", "published", "publish_in_app", "publish_pending")
             .first()
         )
         if row:
             instance._old_published_audio = row["published_audio"]
             instance._old_published = row["published"]
             instance._old_publish_in_app = row["publish_in_app"]
+            instance._old_publish_pending = row["publish_pending"]
         else:
             instance._old_published_audio = False
             instance._old_published = False
             instance._old_publish_in_app = False
+            instance._old_publish_pending = False
     else:
         instance._old_published_audio = False
         instance._old_published = False
         instance._old_publish_in_app = False
+        instance._old_publish_pending = False
 
 
 # vymazání staré fotky z disku při její změně
@@ -761,3 +806,33 @@ class Downloads(models.Model):
     class Meta:
         verbose_name = _("Ke stažení")
         verbose_name_plural = _('Ke stažení')
+
+
+def publish_due_news(now=None):
+    """Dokončí zveřejnění článků, jejichž naplánovaný čas nastal.
+
+    Viditelnost se počítá živě (``News.objects.visible()``), tady se jen dělá
+    to, co patří k okamžiku zveřejnění: push notifikace do aplikace a vyčištění
+    cache homepage a počtu článků. Příznak ``publish_pending`` se shazuje
+    atomicky po jednom článku, takže souběžné běhy notifikaci nepošlou dvakrát.
+    Vrací počet zveřejněných článků.
+    """
+    from django.core.cache import cache
+
+    from news.cache import invalidate_homepage_data_cache
+    from news.tasks import send_push_task
+
+    now = now or timezone.now()
+    due = News.objects.filter(publish_pending=True, publish_at__lte=now).values_list("pk", "published", "publish_in_app")
+    done = 0
+    for pk, published, publish_in_app in list(due):
+        if not News.objects.filter(pk=pk, publish_pending=True).update(publish_pending=False):
+            continue  # mezitím zpracoval jiný běh
+        done += 1
+        logger.info("[NEWS] Article %s: naplánované zveřejnění nastalo.", pk)
+        if published and publish_in_app:
+            send_push_task.delay(pk)
+    if done:
+        invalidate_homepage_data_cache()
+        cache.delete("news_list_count")
+    return done

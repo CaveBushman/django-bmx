@@ -300,6 +300,7 @@ CELERY_BEAT_SCHEDULE = {
     "check-entry-integrity": {"task": "bmx.check_entry_integrity", "schedule": _celery_crontab(minute=15, hour=5, day_of_week=0)},
     "sync-event-control": {"task": "bmx.sync_event_control", "schedule": _celery_crontab(minute=30, hour=1)},
     "resolve-eshop-payments": {"task": "bmx.resolve_eshop_payments", "schedule": _celery_crontab(minute="*/15")},
+    "publish-due-news": {"task": "bmx.publish_due_news", "schedule": _celery_crontab(minute="*/5")},
     "clear-sessions": {"task": "bmx.clear_sessions", "schedule": _celery_crontab(minute=50, hour=3)},
 }
 
@@ -826,6 +827,8 @@ CRONJOBS = [
     ("30 1 * * *", "bmx.cron.sync_event_control_scheduled"),
     # E-shop: dořešení propadlých plateb kartou (pojistka za webhook) každých 15 minut
     ("*/15 * * * *", "bmx.cron.resolve_eshop_payments_scheduled"),
+    # Naplánované články: push notifikace a cache homepage v čase zveřejnění, každých 5 minut
+    ("*/5 * * * *", "bmx.cron.publish_due_news_scheduled"),
     # Smazání expirovaných session každý den ve 3:50
     ("50 3 * * *", "django.core.management.call_command", ["clearsessions"]),
 ]

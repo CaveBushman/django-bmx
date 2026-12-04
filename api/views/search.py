@@ -99,7 +99,7 @@ class GlobalSearchAPIView(APIView):
         if "news" in active_types:
             from news.models import News
             news_qs = (
-                News.objects.filter(published=True)
+                News.objects.visible()
                 .filter(DQ(title__icontains=q) | DQ(perex__icontains=q))
                 .order_by("-publish_date", "-id")[:limit]
             )

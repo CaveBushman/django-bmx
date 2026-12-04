@@ -179,7 +179,7 @@ def sitemap_view(request):
                 }
             )
 
-        for news in News.objects.filter(published=True).only("id", "slug", "publish_date"):
+        for news in News.objects.visible().only("id", "slug", "publish_date"):
             urls.append(
                 {
                     "loc": request.build_absolute_uri(news.get_absolute_url()),

@@ -65,6 +65,11 @@ def sync_event_control_task():
     return cron.sync_event_control_scheduled()
 
 
+@shared_task(name="bmx.publish_due_news")
+def publish_due_news_task():
+    return cron.publish_due_news_scheduled()
+
+
 @shared_task(name="bmx.resolve_eshop_payments")
 def resolve_eshop_payments_task():
     return cron.resolve_eshop_payments_scheduled()

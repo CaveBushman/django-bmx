@@ -133,7 +133,7 @@ when `USE_CELERY_BEAT=True`, settings empties `CRONJOBS` and `CELERY_BEAT_SCHEDU
 (thin wrappers in `bmx/tasks.py` around `bmx/cron.py`) owns the schedule. Jobs: licence
 check (6 h), subscription renewals (02:00–02:30), AI agent (03:00), DB backup (04:00),
 SQLite integrity (Sun 04:30), visit prune (monthly), expired session cleanup (03:50),
-SQLite optimize (05:00), and
+SQLite optimize (05:00), scheduled news publishing (every 5 min, see below), and
 Entry/Result integrity check (Sun 05:15, see below).
 
 `docker-compose.yml` provides `redis`, `celery-worker`, and `celery-beat` services.
@@ -156,6 +156,16 @@ v `api/views/event_control.py` (HTTP Basic, throttle scope `event_control`), pay
 staví `event/services/event_control.py` (stejná data jako REM export přihlášek).
 `event_code` je vyloučený z `EventSerializer` — nepatří do veřejného výpisu závodů.
 Detaily: `docs/BMX_EVENT_CONTROL.md`.
+
+### Scheduled news publishing
+
+`News.publish_at` ("Zveřejnit od") schedules an article. Public visibility is computed live via
+`News.objects.visible()` (`published=True` and `publish_at` empty or past) — use it for every
+public news query instead of `filter(published=True)`. Translations/TTS run already at save time;
+the push notification and homepage/news-count cache invalidation happen at publish time in
+`news.models.publish_due_news()` (cron/beat every 5 min), guarded by the atomic
+`publish_pending` flag. Saving sets `publish_date` to the local date of `publish_at`. Staff see
+scheduled articles in the detail view with a preview banner.
 
 ### MCP server
 

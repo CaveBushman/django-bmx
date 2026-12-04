@@ -50,7 +50,7 @@ def homepage_view(request):
         riders_sum = Rider.sum_of_riders()
         clubs_sum = Club.active_club() - 1  # odečítám "Bez klubové příslušnosti"
         homepage_news = list(
-            News.objects.filter(published=True, on_homepage=True)
+            News.objects.visible().filter(on_homepage=True)
             .select_related("created")
             .prefetch_related("tags")
             .order_by("-publish_date", "-id")
@@ -130,7 +130,7 @@ def news_list_view(request):
         f"{field}_{code}" for field in ("title", "perex") for code in _AUDIO_LANGS if code != lang
     ]
     qs = (
-        News.objects.filter(published=True)
+        News.objects.visible()
         .select_related("created")
         .prefetch_related("tags")
         .defer(*unused_fields)
@@ -192,7 +192,7 @@ def news_detail_view(request, slug):
     is_preview_allowed = request.user.is_authenticated and request.user.is_staff
     articles = News.objects.filter(query)
     if not is_preview_allowed:
-        articles = articles.filter(published=True)
+        articles = articles.visible()
     news = articles.first()
     if not news:
         raise Http404("Článek nebyl nalezen.")
@@ -200,8 +200,8 @@ def news_detail_view(request, slug):
     if news.slug and news.slug != slug:
         return redirect(news.get_absolute_url(), permanent=True)
 
-    # Přičti zhlédnutí (náhledy redakce se nepočítají)
-    if news.published:
+    # Přičti zhlédnutí (náhledy redakce včetně naplánovaných článků se nepočítají)
+    if news.is_visible:
         news.increment_views()
     news = _sanitize_news_for_render(news)
 

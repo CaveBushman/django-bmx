@@ -11,7 +11,7 @@ from api.views._common import *  # noqa: F401,F403
 
 class NewsListAPIView(generics.ListAPIView):
     queryset = (
-        News.objects.filter(published=True, publish_in_app=True)
+        News.objects.visible().filter(publish_in_app=True)
         .prefetch_related("tags")
         .order_by("-publish_date", "-id")
     )

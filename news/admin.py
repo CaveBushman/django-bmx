@@ -1,5 +1,6 @@
 from django import forms
 from django.contrib import admin, messages
+from django.utils import timezone
 from django_ckeditor_5.widgets import CKEditor5Widget
 
 from .models import News, Tag, Downloads, DocumentTag
@@ -27,18 +28,42 @@ class DownloadsAdminForm(forms.ModelForm):
         model = Downloads
         fields = "__all__"
 
+class ScheduledFilter(admin.SimpleListFilter):
+    title = "naplánované zveřejnění"
+    parameter_name = "scheduled"
+
+    def lookups(self, request, model_admin):
+        return (("yes", "Čeká na zveřejnění"), ("no", "Bez čekání"))
+
+    def queryset(self, request, queryset):
+        now = timezone.now()
+        if self.value() == "yes":
+            return queryset.filter(published=True, publish_at__gt=now)
+        if self.value() == "no":
+            return queryset.exclude(published=True, publish_at__gt=now)
+        return queryset
+
+
 class NewsAdmin(admin.ModelAdmin):
     form = NewsAdminForm
 
-    list_display = ('title', 'on_homepage', 'published', 'publish_in_app', 'published_audio', "view_count")
+    list_display = ('title', 'on_homepage', 'published', 'publication_status', 'publish_in_app', 'published_audio', "view_count")
     list_display_links = ('title',)
     list_editable = ('on_homepage', 'published', 'publish_in_app', 'published_audio')
     search_fields = ('title', 'perex', 'content')
-    list_filter = ('on_homepage', 'published', 'publish_in_app', 'published_audio', 'created_date')
+    list_filter = ('on_homepage', 'published', ScheduledFilter, 'publish_in_app', 'published_audio', 'created_date')
     prepopulated_fields = {'slug': ('title',)}
     readonly_fields = ('created_date', 'view_count')
     exclude = ('time_to_read',)
     actions = ('send_push_notification_action',)
+
+    @admin.display(description="Stav", ordering="publish_at")
+    def publication_status(self, obj):
+        if not obj.published:
+            return "Koncept"
+        if obj.is_scheduled:
+            return f"Naplánováno na {timezone.localtime(obj.publish_at):%-d. %-m. %Y %H:%M}"
+        return "Zveřejněno"
 
     @admin.action(description="Poslat push notifikaci do mobilní aplikace")
     def send_push_notification_action(self, request, queryset):
@@ -46,7 +71,7 @@ class NewsAdmin(admin.ModelAdmin):
         sent = 0
         skipped = 0
         for article in queryset:
-            if not article.published or not article.publish_in_app:
+            if not article.is_visible or not article.publish_in_app:
                 skipped += 1
                 continue
             slug = article.slug or str(article.pk)
@@ -65,7 +90,7 @@ class NewsAdmin(admin.ModelAdmin):
         if skipped:
             self.message_user(
                 request,
-                f"{skipped} článků přeskočeno (nepublikováno nebo nevybráno pro app).",
+                f"{skipped} článků přeskočeno (nezveřejněno, naplánováno nebo nevybráno pro app).",
                 level=messages.WARNING,
             )
 
