@@ -108,8 +108,14 @@ trap 'printf "\n\033[1;31m!! DEPLOY PŘERUŠEN v kroku: %s\033[0m\n" "$STEP" >&2
 if [ "$(id -u)" = "0" ]; then SUDO=""; else SUDO="sudo"; fi
 
 # Lze použít sudo bez hesla? Deploy běží neinteraktivně (i přes ssh), takže
-# sudo vyžadující heslo je totéž, jako by nebylo.
-if [ -z "$SUDO" ] || sudo -n true 2>/dev/null; then HAVE_SUDO=1; else HAVE_SUDO=0; fi
+# sudo vyžadující heslo je totéž, jako by nebylo. Ověřuje se konkrétně
+# `systemctl restart` — `sudo -n true` projde i tam, kde sudoers bez hesla
+# povoluje jen /usr/bin/true, a restart by pak stejně spadl na heslo.
+if [ -z "$SUDO" ] || sudo -n -l /usr/bin/systemctl restart gunicorn.service >/dev/null 2>&1; then
+  HAVE_SUDO=1
+else
+  HAVE_SUDO=0
+fi
 
 # Existence unitu se ověřuje bez sudo — `systemctl cat` ho nepotřebuje. Dřív
 # se volalo `sudo systemctl cat`, které bez hesla selhalo, a skript pak
