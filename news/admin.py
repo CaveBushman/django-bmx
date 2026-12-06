@@ -13,6 +13,11 @@ class NewsAdminForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         for field_name in self.RICH_TEXT_FIELDS:
             self.fields[field_name].widget = CKEditor5Widget(config_name="news_content")
+        if "created" in self.fields:
+            self.fields["created"].label = "Autor článku"
+            self.fields["created"].help_text = (
+                "Zobrazí se u článku na webu. Začněte psát jméno nebo e-mail uživatele."
+            )
 
     class Meta:
         model = News
@@ -55,7 +60,24 @@ class NewsAdmin(admin.ModelAdmin):
     prepopulated_fields = {'slug': ('title',)}
     readonly_fields = ('created_date', 'view_count')
     exclude = ('time_to_read',)
+    # Autor (FK na Account): výběr se ~2000 účty je nepoužitelný, hledá se proto
+    # přes AccountAdmin.search_fields.
+    autocomplete_fields = ('created',)
     actions = ('send_push_notification_action',)
+
+    def get_fields(self, request, obj=None):
+        # Autor hned pod titulek a slug, ne mezi desítky jazykových polí na konci.
+        fields = list(super().get_fields(request, obj))
+        if "created" in fields:
+            fields.remove("created")
+            anchor = "slug" if "slug" in fields else "title"
+            fields.insert(fields.index(anchor) + 1 if anchor in fields else 0, "created")
+        return fields
+
+    def get_changeform_initial_data(self, request):
+        initial = super().get_changeform_initial_data(request)
+        initial.setdefault("created", request.user.pk)
+        return initial
 
     @admin.display(description="Stav", ordering="publish_at")
     def publication_status(self, obj):

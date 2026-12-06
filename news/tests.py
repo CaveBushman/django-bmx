@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils.translation import override
 from django_ckeditor_5.widgets import CKEditor5Widget
 from .admin import DownloadsAdminForm, NewsAdminForm
-from .models import Downloads, News
+from .models import Downloads, News, Tag
 from event.models import SeasonSettings
 
 
@@ -157,6 +157,61 @@ class NewsAdminFormTests(TestCase):
         form = DownloadsAdminForm()
 
         self.assertIsInstance(form.fields["description"].widget, CKEditor5Widget)
+
+
+class NewsAdminAuthorTests(TestCase):
+    def setUp(self):
+        self.admin_user = Account.objects.create_superuser(
+            first_name="Admin",
+            last_name="Redaktor",
+            username="admin-redaktor",
+            email="admin-redaktor@example.com",
+            password="pass12345",
+        )
+        self.author = Account.objects.create_user(
+            first_name="Jana",
+            last_name="Autorová",
+            username="jana-autorova",
+            email="jana@example.com",
+            password="pass12345",
+        )
+        self.client.force_login(self.admin_user)
+
+    def test_add_form_offers_author_autocomplete_defaulting_to_current_user(self):
+        response = self.client.get(reverse("admin:news_news_add"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Autor článku")
+        field = response.context["adminform"].form.fields["created"]
+        self.assertEqual(field.widget.widget.__class__.__name__, "AutocompleteSelect")
+        self.assertEqual(response.context["adminform"].form.initial["created"], self.admin_user.pk)
+        fields = [f for fieldset in response.context["adminform"] for line in fieldset for f in line]
+        names = [f.field.name for f in fields if hasattr(f.field, "name")]
+        self.assertLess(names.index("created"), names.index("perex"))
+
+    def test_author_autocomplete_finds_account_by_last_name(self):
+        response = self.client.get(
+            reverse("admin:autocomplete"),
+            {"app_label": "news", "model_name": "news", "field_name": "created", "term": "Autorová"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        ids = [item["id"] for item in response.json()["results"]]
+        self.assertIn(str(self.author.pk), ids)
+
+    def test_changing_author_in_admin_is_saved(self):
+        article = News.objects.create(title="Článek s autorem", published=False)
+        form = NewsAdminForm(instance=article)
+        data = {name: form.initial.get(name) for name in form.fields}
+        data = {k: v for k, v in data.items() if v is not None and k not in ("tags",)}
+        tag = Tag.objects.create(caption="Novinky")
+        data.update({"title": "Článek s autorem", "created": self.author.pk, "tags": [tag.pk]})
+        bound = NewsAdminForm(data=data, instance=article)
+
+        self.assertTrue(bound.is_valid(), bound.errors)
+        bound.save()
+        article.refresh_from_db()
+        self.assertEqual(article.created, self.author)
 
 
 class RichTextSanitizationTests(TestCase):
