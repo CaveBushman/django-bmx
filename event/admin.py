@@ -225,33 +225,39 @@ class EventAdmin(BaseAdmin):
 
 
     def get_readonly_fields(self, request, obj=None):
-        readonly_fields = ()
+        # Časová razítka souborů (auto_now_add) jsou ve fieldsetech i u nového
+        # závodu. Model form je editovat nesmí, takže musí být readonly vždy —
+        # jinak formulář „Přidat závod" padá na FieldError (500).
+        readonly_fields = self.TIMESTAMP_FIELDS
         if obj is not None:
             readonly_fields += (
                 "event_control_panel",
                 "notification_panel",
                 "public_links",
                 "results_quality_overview",
-                "proposition_created",
-                "series_created",
-                "bem_entries_created",
-                "bem_riders_created",
-                "bem_backup_uploaded",
-                "bem_backup_2_uploaded",
-                "full_results_uploaded",
-                "html_results_uploaded",
-                "fast_riders_uploaded",
-                "xls_results_uploaded",
-                "rem_entries_created",
-                "rem_riders_created",
-                "rem_results_uploaded",
-                "ec_file_created",
-                "ec_insurance_file_created",
-                "ccf_created",
                 "event_refund_summary",
                 "event_checkout_audit_timeline",
             )
         return readonly_fields
+
+    TIMESTAMP_FIELDS = (
+        "proposition_created",
+        "series_created",
+        "bem_entries_created",
+        "bem_riders_created",
+        "bem_backup_uploaded",
+        "bem_backup_2_uploaded",
+        "full_results_uploaded",
+        "html_results_uploaded",
+        "fast_riders_uploaded",
+        "xls_results_uploaded",
+        "rem_entries_created",
+        "rem_riders_created",
+        "rem_results_uploaded",
+        "ec_file_created",
+        "ec_insurance_file_created",
+        "ccf_created",
+    )
 
     def get_fieldsets(self, request, obj=None):
         fieldsets = (

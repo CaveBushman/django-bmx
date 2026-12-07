@@ -2757,6 +2757,42 @@ class EventAdminAuditPanelTests(TestCase):
             payment_complete=True,
         )
 
+    def test_event_admin_add_form_renders_and_creates_event(self):
+        """Formulář „Přidat závod" padal na FieldError (500), protože časová
+        razítka souborů (auto_now_add) byla ve fieldsetech, ale readonly jen
+        u existujícího závodu (7. 12. 2026)."""
+        self.client.force_login(self.staff_user)
+        url = reverse("admin:event_event_add")
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+
+        form = response.context["adminform"].form
+        data = {}
+        for name, field in form.fields.items():
+            value = form[name].value()
+            if value is None or hasattr(value, "read"):
+                continue
+            data[name] = value
+        for formset in response.context["inline_admin_formsets"]:
+            prefix = formset.formset.prefix
+            data[f"{prefix}-TOTAL_FORMS"] = 0
+            data[f"{prefix}-INITIAL_FORMS"] = 0
+        data.update({
+            "name": "Kalendář 2027 – test",
+            "date": "2027-05-01",
+            "organizer": self.club.pk,
+            "type_for_ranking": "Český pohár",
+        })
+        data = {k: ("on" if v is True else v) for k, v in data.items() if v is not False}
+        response = self.client.post(url, data)
+        if response.status_code != 302:
+            chyby = [response.context["adminform"].form.errors] + [
+                (f.formset.prefix, f.formset.errors, f.formset.non_form_errors())
+                for f in response.context["inline_admin_formsets"]
+            ]
+            self.fail(chyby)
+        self.assertTrue(Event.objects.filter(name="Kalendář 2027 – test", date=date(2027, 5, 1)).exists())
+
     def test_event_admin_refund_summary_counts_event_refunds(self):
         apply_entry_checkout(
             self.entry,
