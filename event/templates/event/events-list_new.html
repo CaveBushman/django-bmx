@@ -164,6 +164,7 @@
     </section>
     {% endif %}
 
+    {% if past_events or not events %}
     <section class="events-panel rounded-[2rem] p-6 sm:p-8">
       <div class="mb-6 flex items-end justify-between gap-4">
         <div>
@@ -177,7 +178,7 @@
       </div>
 
       <div class="space-y-4">
-        {% for event in past_events|default:events %}
+        {% for event in past_events %}
         <article class="events-card rounded-[1.5rem] p-5" style="--event-accent:{{ event.type_color }};">
           <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div class="flex min-w-0 gap-4">
@@ -226,6 +227,7 @@
         {% endfor %}
       </div>
     </section>
+    {% endif %}
   </div>
 </section>
 {% endblock content %}
